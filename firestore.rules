@@ -1,0 +1,250 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidIngredientsList(items) {
+      return items is list &&
+             items.size() <= 40 &&
+             (items.size() == 0 || (
+               items[0] is map &&
+               items[0].name is string &&
+               items[0].name.size() >= 1 &&
+               items[0].name.size() <= 100 &&
+               items[0].amount is number &&
+               items[0].amount >= 0 &&
+               items[0].unit is string &&
+               items[0].unit.size() <= 30 &&
+               items[0].missing is bool
+             ));
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() <= 128 &&
+             data.seededStarter is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidMeal(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() <= 128 &&
+             data.weekKey is string &&
+             data.weekKey.size() >= 4 &&
+             data.weekKey.size() <= 16 &&
+             data.dayOfWeek is int &&
+             data.dayOfWeek >= 1 &&
+             data.dayOfWeek <= 7 &&
+             data.slot in ['SNIADANIE', 'OBIAD', 'KOLACJA'] &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.servings is int &&
+             data.servings >= 1 &&
+             data.servings <= 20 &&
+             data.baseServings is int &&
+             data.baseServings >= 1 &&
+             data.baseServings <= 20 &&
+             data.prepMinutes is int &&
+             data.prepMinutes >= 0 &&
+             data.prepMinutes <= 600 &&
+             isValidIngredientsList(data.ingredients) &&
+             data.recipe is string &&
+             data.recipe.size() <= 5000 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidRecipe(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() <= 128 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.defaultSlot in ['SNIADANIE', 'OBIAD', 'KOLACJA'] &&
+             data.baseServings is int &&
+             data.baseServings >= 1 &&
+             data.baseServings <= 20 &&
+             data.prepMinutes is int &&
+             data.prepMinutes >= 0 &&
+             data.prepMinutes <= 600 &&
+             isValidIngredientsList(data.ingredients) &&
+             data.recipe is string &&
+             data.recipe.size() <= 5000 &&
+             data.favorite is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidShoppingItem(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() <= 128 &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 120 &&
+             data.amount is number &&
+             data.amount >= 0 &&
+             data.amount <= 100000 &&
+             data.unit is string &&
+             data.unit.size() <= 30 &&
+             data.category in ['WARZYWA', 'MIESO', 'NABIAL', 'PIECZYWO', 'INNE'] &&
+             data.checked is bool &&
+             (!('sourceMealTitle' in data) || (data.sourceMealTitle is string && data.sourceMealTitle.size() <= 120)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'seededStarter', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'seededStarter', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['seededStarter', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /meals/{mealId} {
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow get: if isSignedIn() && isValidId(mealId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(mealId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'weekKey', 'dayOfWeek', 'slot', 'title',
+                           'servings', 'baseServings', 'prepMinutes', 'ingredients',
+                           'recipe', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'weekKey', 'dayOfWeek', 'slot', 'title',
+                           'servings', 'baseServings', 'prepMinutes', 'ingredients',
+                           'recipe', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMeal(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(mealId) &&
+                         request.auth.uid == userId &&
+                         isValidMeal(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'weekKey', 'dayOfWeek', 'slot', 'title', 'servings',
+                           'baseServings', 'prepMinutes', 'ingredients', 'recipe',
+                           'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(mealId) && request.auth.uid == userId;
+      }
+
+      match /recipes/{recipeId} {
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow get: if isSignedIn() && isValidId(recipeId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(recipeId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'defaultSlot', 'baseServings',
+                           'prepMinutes', 'ingredients', 'recipe', 'favorite',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'defaultSlot', 'baseServings',
+                           'prepMinutes', 'ingredients', 'recipe', 'favorite',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidRecipe(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(recipeId) &&
+                         request.auth.uid == userId &&
+                         isValidRecipe(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'defaultSlot', 'baseServings', 'prepMinutes',
+                           'ingredients', 'recipe', 'favorite', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(recipeId) && request.auth.uid == userId;
+      }
+
+      match /shopping_items/{itemId} {
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow get: if isSignedIn() && isValidId(itemId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(itemId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'amount', 'unit', 'category',
+                           'checked', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'amount', 'unit', 'category',
+                           'checked', 'sourceMealTitle', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidShoppingItem(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(itemId) &&
+                         request.auth.uid == userId &&
+                         isValidShoppingItem(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'amount', 'unit', 'category', 'checked',
+                           'sourceMealTitle', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(itemId) && request.auth.uid == userId;
+      }
+    }
+  }
+}

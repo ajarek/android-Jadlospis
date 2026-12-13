@@ -1,0 +1,6 @@
+{
+  "name": "Jadłospis",
+  "description": "Nowoczesny planer posiłków na cały tydzień (śniadanie, obiad, kolacja) z przepisami, skalowaniem porcji i listą zakupów.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
